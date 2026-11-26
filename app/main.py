@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app import progress
+from app.admin import router as admin_router
 from app.auth import create_session_token, get_current_user, require_admin, require_user
 from app.config import (
     APP_TITLE,
@@ -37,6 +38,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title=APP_TITLE)
+app.include_router(admin_router)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 
