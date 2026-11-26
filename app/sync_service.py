@@ -75,13 +75,20 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
     if activity.sync_status == "synced":
         return activity
 
+    if not activity.activity_file_id:
+        activity.sync_status = "failed"
+        activity.sync_error = "Keine MyWhoosh activityFileId vorhanden. Führe zuerst /refresh aus."
+        db.commit()
+        db.refresh(activity)
+        return activity
+
     activity.sync_status = "syncing"
     activity.sync_error = None
     db.commit()
 
     try:
         client = MyWhooshClient()
-        fit_bytes = client.download_fit(activity.mywhoosh_id)
+        fit_bytes = client.download_fit(activity.activity_file_id)
 
         try:
             fit_bytes = fix_fit(fit_bytes, activity_name=activity.name)

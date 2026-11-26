@@ -12,6 +12,7 @@ class Activity(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     mywhoosh_id: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    activity_file_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     name: Mapped[str] = mapped_column(String(255), default="MyWhoosh Activity")
     start_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
