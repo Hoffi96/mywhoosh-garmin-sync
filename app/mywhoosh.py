@@ -11,23 +11,12 @@ from app.config import (
     MYWHOOSH_EMAIL,
     MYWHOOSH_PASSWORD,
     MYWHOOSH_LOGIN_PATH,
+    MYWHOOSH_ACTIVITIES_BASE,
     MYWHOOSH_ACTIVITIES_PATH,
     MYWHOOSH_ACTIVITY_DOWNLOAD_PATH,
 )
 
 logger = logging.getLogger(__name__)
-
-TOKEN_KEYS = {
-    "token",
-    "accesstoken",
-    "access_token",
-    "jwt",
-    "jwttoken",
-    "authtoken",
-    "auth_token",
-    "sessionid",
-    "session_id",
-}
 
 
 class MyWhooshError(Exception):
@@ -37,6 +26,7 @@ class MyWhooshError(Exception):
 class MyWhooshClient:
     def __init__(self):
         self.base_url = MYWHOOSH_API_BASE.rstrip("/")
+        self.activities_base = MYWHOOSH_ACTIVITIES_BASE.rstrip("/") + "/"
         self.session = requests.Session()
         self.session.headers.update(
             {
@@ -72,8 +62,6 @@ class MyWhooshClient:
             )
 
         data = self._json(response)
-        logger.info("MyWhoosh-Login-Antwort-Schlüssel: %s", list(data.keys()))
-
         token = self._find_token(data)
 
         if not token:
@@ -91,7 +79,15 @@ class MyWhooshClient:
             for key, item in value.items():
                 normalized_key = str(key).lower().replace("-", "_")
 
-                if normalized_key in TOKEN_KEYS and isinstance(item, str) and item:
+                if normalized_key in {
+                    "token",
+                    "accesstoken",
+                    "access_token",
+                    "jwt",
+                    "jwttoken",
+                    "authtoken",
+                    "auth_token",
+                } and isinstance(item, str) and item:
                     return item
 
                 found = MyWhooshClient._find_token(item)
@@ -116,43 +112,51 @@ class MyWhooshClient:
         if not self.token:
             self.login()
 
-        url = f"{self.base_url}{MYWHOOSH_ACTIVITIES_PATH}"
-        params = {"pageSize": limit, "page": 1}
-        response = self.session.get(url, params=params, timeout=30)
+        url = f"{self.activities_base}{MYWHOOSH_ACTIVITIES_PATH}"
+        activities: list[dict[str, Any]] = []
+        page = 1
 
-        if response.status_code == 401:
-            self.login()
-            response = self.session.get(url, params=params, timeout=30)
-
-        if response.status_code >= 400:
-            raise MyWhooshError(
-                f"MyWhoosh-Aktivitäten konnten nicht geladen werden: "
-                f"HTTP {response.status_code}: {response.text[:500]}"
+        while True:
+            response = self.session.post(
+                url,
+                json={"sortDate": "DESC", "page": page},
+                timeout=30,
             )
 
-        data = self._json(response)
-        activities = (
-            data.get("data", {}).get("list")
-            or data.get("data", {}).get("records")
-            or data.get("list")
-            or data.get("records")
-            or data.get("data")
-        )
+            if response.status_code >= 400:
+                raise MyWhooshError(
+                    f"MyWhoosh-Aktivitäten konnten nicht geladen werden: "
+                    f"HTTP {response.status_code}: {response.text[:500]}"
+                )
 
-        if not isinstance(activities, list):
-            raise MyWhooshError(
-                "MyWhoosh-Aktivitätsliste konnte nicht interpretiert werden. "
-                f"Antwort: {json.dumps(data)[:1000]}"
-            )
+            data = self._json(response).get("data", {})
+            results = data.get("results", [])
+            total_pages = int(data.get("totalPages", 1) or 1)
 
-        return activities
+            if not isinstance(results, list):
+                raise MyWhooshError(
+                    "MyWhoosh-Aktivitätsliste konnte nicht interpretiert werden."
+                )
+
+            activities.extend(results)
+
+            if page >= total_pages or len(activities) >= limit:
+                break
+
+            page += 1
+
+        return activities[:limit]
 
     def download_fit(self, activity_id: str) -> bytes:
         if not self.token:
             self.login()
 
-        path = MYWHOOSH_ACTIVITY_DOWNLOAD_PATH.format(activity_id=activity_id)
-        response = self.session.get(f"{self.base_url}{path}", timeout=120)
+        url = f"{self.activities_base}{MYWHOOSH_ACTIVITY_DOWNLOAD_PATH}"
+        response = self.session.post(
+            url,
+            json={"fileId": activity_id},
+            timeout=30,
+        )
 
         if response.status_code >= 400:
             raise MyWhooshError(
@@ -160,7 +164,22 @@ class MyWhooshClient:
                 f"HTTP {response.status_code}: {response.text[:500]}"
             )
 
-        return response.content
+        download_url = self._json(response).get("data")
+
+        if not download_url or not isinstance(download_url, str):
+            raise MyWhooshError(
+                f"Keine signierte FIT-Download-URL für Aktivität {activity_id} erhalten."
+            )
+
+        fit_response = self.session.get(download_url, timeout=120)
+
+        if fit_response.status_code >= 400:
+            raise MyWhooshError(
+                f"FIT-Datei konnte nicht geladen werden für {activity_id}: "
+                f"HTTP {fit_response.status_code}"
+            )
+
+        return fit_response.content
 
 
 def parse_activity(raw: dict[str, Any]) -> dict[str, Any]:
@@ -170,38 +189,51 @@ def parse_activity(raw: dict[str, Any]) -> dict[str, Any]:
                 return raw[key]
         return default
 
-    activity_id = str(first("id", "activityId", "activity_id", "rideId", default=""))
+    activity_id = str(first("id", "activityId", "activity_id", default=""))
     if not activity_id:
         raise ValueError("MyWhoosh-Aktivität ohne ID.")
 
-    start_raw = first(
-        "startTime", "start_time", "startTimeMillis", "createdTime", "createdAt"
-    )
+    file_id = str(first("activityFileId", "fileId", default=""))
+    if not file_id:
+        raise ValueError("MyWhoosh-Aktivität ohne activityFileId.")
+
+    start_raw = first("startDatetime", "date", "startTime", "start_time")
     start_time = None
-    if start_raw:
-        if isinstance(start_raw, (int, float)):
-            start_time = datetime.utcfromtimestamp(
-                start_raw / 1000 if start_raw > 1e11 else start_raw
-            )
-        else:
-            try:
-                start_time = datetime.fromisoformat(str(start_raw).replace("Z", "+00:00"))
-            except ValueError:
-                start_time = None
+
+    if isinstance(start_raw, (int, float)):
+        start_time = datetime.utcfromtimestamp(start_raw)
+    elif isinstance(start_raw, str):
+        try:
+            start_time = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
+        except ValueError:
+            start_time = None
+
+    duration_raw = first("rideDuration", "duration", "durationSeconds", "ridingTime", default="")
+    duration_seconds = 0
+
+    if isinstance(duration_raw, (int, float)):
+        duration_seconds = int(duration_raw)
+    elif isinstance(duration_raw, str) and ":" in duration_raw:
+        parts = duration_raw.split(".")[0].split(":")
+        if len(parts) == 3:
+            duration_seconds = int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2])
+
+    distance = first("distance", "distanceMeters", default=0) or 0
 
     return {
         "mywhoosh_id": activity_id,
-        "name": str(first("name", "title", "activityName", default="MyWhoosh Activity")),
+        "name": str(first("title", "name", "activityName", default="MyWhoosh Activity")),
         "start_time": start_time,
-        "duration_seconds": int(first("duration", "durationSeconds", "ridingTime", default=0) or 0),
-        "distance_meters": float(first("distance", "distanceMeters", default=0) or 0),
-        "average_power_watts": float(first("avgPower", "averagePower", "avgWatts", default=0) or 0),
+        "duration_seconds": duration_seconds,
+        "distance_meters": float(distance) * 1000 if distance and distance < 10000 else float(distance),
+        "average_power_watts": float(first("watt", "avgPower", "averagePower", "avgWatts", default=0) or 0),
         "max_power_watts": float(first("maxPower", "maxWatts", default=0) or 0),
-        "average_heart_rate": float(first("avgHr", "averageHeartRate", "avgHeartRate", default=0) or 0),
+        "average_heart_rate": float(first("heartrate", "avgHr", "averageHeartRate", "avgHeartRate", default=0) or 0),
         "max_heart_rate": float(first("maxHr", "maxHeartRate", default=0) or 0),
         "average_cadence": float(first("avgCadence", "averageCadence", default=0) or 0),
         "total_work_kj": float(first("work", "totalWork", "kj", default=0) or 0),
         "training_stress_score": float(first("tss", "trainingStressScore", default=0) or 0),
         "intensity_factor": float(first("if", "intensityFactor", default=0) or 0),
         "raw_payload": json.dumps(raw, ensure_ascii=False),
+        "activity_file_id": file_id,
     }

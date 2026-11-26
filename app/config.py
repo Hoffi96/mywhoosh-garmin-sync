@@ -15,12 +15,19 @@ SYNC_INTERVAL_MINUTES = int(os.getenv("SYNC_INTERVAL_MINUTES", "15"))
 SYNC_HISTORY_ON_START = os.getenv("SYNC_HISTORY_ON_START", "false").lower() == "true"
 FIT_FIX_ENABLED = os.getenv("FIT_FIX_ENABLED", "true").lower() == "true"
 
-MYWHOOSH_API_BASE = os.getenv("MYWHOOSH_API_BASE", "https://api.mywhoosh.com")
-MYWHOOSH_LOGIN_PATH = os.getenv("MYWHOOSH_LOGIN_PATH", "/api/v1/login")
-MYWHOOSH_ACTIVITIES_PATH = os.getenv("MYWHOOSH_ACTIVITIES_PATH", "/api/v1/activities")
+MYWHOOSH_API_BASE = os.getenv("MYWHOOSH_API_BASE", "https://services.mywhoosh.com")
+MYWHOOSH_LOGIN_PATH = os.getenv("MYWHOOSH_LOGIN_PATH", "/http-service/api/login")
+MYWHOOSH_ACTIVITIES_BASE = os.getenv(
+    "MYWHOOSH_ACTIVITIES_BASE",
+    "https://service14.mywhoosh.com/v2/",
+).rstrip("/") + "/"
+MYWHOOSH_ACTIVITIES_PATH = os.getenv(
+    "MYWHOOSH_ACTIVITIES_PATH",
+    "rider/profile/activities",
+)
 MYWHOOSH_ACTIVITY_DOWNLOAD_PATH = os.getenv(
     "MYWHOOSH_ACTIVITY_DOWNLOAD_PATH",
-    "/api/v1/activities/{activity_id}/download",
+    "rider/profile/download-activity-file",
 )
 
 APP_TITLE = os.getenv("APP_TITLE", "MyWhoosh → Garmin Sync")
