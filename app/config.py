@@ -11,6 +11,9 @@ MYWHOOSH_PASSWORD = os.getenv("MYWHOOSH_PASSWORD", "")
 GARMIN_EMAIL = os.getenv("GARMIN_EMAIL", "")
 GARMIN_PASSWORD = os.getenv("GARMIN_PASSWORD", "")
 
+INITIAL_ADMIN_EMAIL = os.getenv("INITIAL_ADMIN_EMAIL", "")
+INITIAL_ADMIN_PASSWORD = os.getenv("INITIAL_ADMIN_PASSWORD", "")
+
 SYNC_INTERVAL_MINUTES = int(os.getenv("SYNC_INTERVAL_MINUTES", "15"))
 SYNC_HISTORY_ON_START = os.getenv("SYNC_HISTORY_ON_START", "false").lower() == "true"
 FIT_FIX_ENABLED = os.getenv("FIT_FIX_ENABLED", "true").lower() == "true"
