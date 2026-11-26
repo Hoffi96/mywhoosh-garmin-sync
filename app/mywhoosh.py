@@ -17,6 +17,18 @@ from app.config import (
 
 logger = logging.getLogger(__name__)
 
+TOKEN_KEYS = {
+    "token",
+    "accesstoken",
+    "access_token",
+    "jwt",
+    "jwttoken",
+    "authtoken",
+    "auth_token",
+    "sessionid",
+    "session_id",
+}
+
 
 class MyWhooshError(Exception):
     pass
@@ -60,12 +72,9 @@ class MyWhooshClient:
             )
 
         data = self._json(response)
-        token = (
-            data.get("data", {}).get("token")
-            or data.get("token")
-            or data.get("accessToken")
-            or data.get("access_token")
-        )
+        logger.info("MyWhoosh-Login-Antwort-Schlüssel: %s", list(data.keys()))
+
+        token = self._find_token(data)
 
         if not token:
             raise MyWhooshError(
@@ -75,6 +84,27 @@ class MyWhooshClient:
         self.token = token
         self.session.headers["Authorization"] = f"Bearer {token}"
         logger.info("MyWhoosh-Login erfolgreich.")
+
+    @staticmethod
+    def _find_token(value: Any) -> str | None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                normalized_key = str(key).lower().replace("-", "_")
+
+                if normalized_key in TOKEN_KEYS and isinstance(item, str) and item:
+                    return item
+
+                found = MyWhooshClient._find_token(item)
+                if found:
+                    return found
+
+        elif isinstance(value, list):
+            for item in value:
+                found = MyWhooshClient._find_token(item)
+                if found:
+                    return found
+
+        return None
 
     def _json(self, response: requests.Response) -> dict[str, Any]:
         try:
