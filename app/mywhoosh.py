@@ -1,5 +1,6 @@
 import json
 import logging
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -29,6 +30,7 @@ class MyWhooshClient:
             {
                 "User-Agent": "MyWhooshGarminSync/1.0",
                 "Accept": "application/json",
+                "Content-Type": "application/json",
             }
         )
         self.token: str | None = None
@@ -41,8 +43,13 @@ class MyWhooshClient:
         response = self.session.post(
             url,
             json={
-                "email": MYWHOOSH_EMAIL,
-                "password": MYWHOOSH_PASSWORD,
+                "Username": MYWHOOSH_EMAIL,
+                "Password": MYWHOOSH_PASSWORD,
+                "Platform": "Android",
+                "Action": 1001,
+                "CorrelationId": str(uuid.uuid4()),
+                "DeviceId": str(uuid.uuid4()),
+                "Authorization": "",
             },
             timeout=30,
         )
