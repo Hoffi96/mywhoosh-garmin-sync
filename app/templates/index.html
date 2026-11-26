@@ -9,11 +9,14 @@
     body { font-family: system-ui, sans-serif; background: #0f1115; color: #e6e6e6; margin: 0; padding: 2rem; }
     main { max-width: 1200px; margin: auto; }
     h1 { font-size: 1.7rem; }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .user { color: #9ca3af; font-size: .9rem; display: flex; align-items: center; gap: .75rem; }
     .toolbar { display: flex; gap: .75rem; margin: 1.5rem 0; flex-wrap: wrap; }
     button { background: #2563eb; border: 0; color: white; padding: .7rem 1rem; border-radius: .5rem; cursor: pointer; font-weight: 600; }
     button:disabled { opacity: .5; cursor: not-allowed; }
     button.secondary { background: #374151; }
     button.danger { background: #b91c1c; }
+    button.logout { background: transparent; border: 1px solid #374151; color: #e6e6e6; }
     table { width: 100%; border-collapse: collapse; background: #161a20; border-radius: .75rem; overflow: hidden; }
     th, td { padding: .75rem; text-align: left; border-bottom: 1px solid #262b33; font-size: .9rem; }
     th { background: #1c2128; }
@@ -36,14 +39,25 @@
 </head>
 <body>
 <main>
-  <h1>{{ title }}</h1>
+  <div class="header">
+    <h1>{{ title }}</h1>
+    <div class="user">
+      <span>{{ current_user.email }}</span>
+      <form method="post" action="/logout">
+        <button class="logout" type="submit">Abmelden</button>
+      </form>
+    </div>
+  </div>
+
   <p>Automatische Übertragung von MyWhoosh-Aktivitäten zu Garmin Connect.</p>
 
+  {% if current_user.role == 'admin' %}
   <div class="toolbar">
     <button id="btn-refresh" onclick="post('/refresh', 'MyWhoosh-Aktivitäten werden aktualisiert …')">MyWhoosh aktualisieren</button>
     <button id="btn-sync-all" onclick="startSyncAll()">Gesamte Historie syncen</button>
     <button id="btn-resync-all" class="danger" onclick="startResyncAll()">Alle neu synchronisieren (löscht &amp; ersetzt in Garmin)</button>
   </div>
+  {% endif %}
 
   <div id="progress-panel">
     <div id="progress-title">Synchronisiere …</div>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { font-family: system-ui, sans-serif; background: #0f1115; color: #e6e6e6; margin: 0; padding: 2rem; display: grid; place-items: center; min-height: 100vh; }
+    main { width: min(420px, 100%); background: #161a20; border: 1px solid #262b33; border-radius: .75rem; padding: 2rem; }
+    h1 { font-size: 1.5rem; margin-top: 0; }
+    p { color: #9ca3af; }
+    label { display: block; margin: 1rem 0 .35rem; font-size: .9rem; }
+    input { width: 100%; box-sizing: border-box; background: #0f1115; border: 1px solid #262b33; color: #e6e6e6; padding: .7rem; border-radius: .5rem; }
+    button { width: 100%; margin-top: 1.25rem; background: #2563eb; border: 0; color: white; padding: .75rem; border-radius: .5rem; cursor: pointer; font-weight: 600; }
+    .error { background: #7f1d1d; color: #fecaca; padding: .75rem; border-radius: .5rem; margin-bottom: 1rem; font-size: .9rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>{{ title }}</h1>
+  <p>Bitte melde dich an, um deine Aktivitäten zu verwalten.</p>
+
+  {% if error %}
+  <div class="error">E-Mail oder Passwort ist falsch.</div>
+  {% endif %}
+
+  <form method="post" action="/login">
+    <label for="email">E-Mail</label>
+    <input id="email" name="email" type="email" required autocomplete="username">
+
+    <label for="password">Passwort</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password">
+
+    <button type="submit">Anmelden</button>
+  </form>
+</main>
+</body>
+</html>

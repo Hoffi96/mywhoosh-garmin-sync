@@ -2,16 +2,31 @@ import logging
 import threading
 from pathlib import Path
 
-from fastapi import FastAPI, Request, Depends, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import (
+    Depends,
+    FastAPI,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+)
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app import progress
-from app.config import APP_TITLE
+from app.auth import create_session_token, get_current_user, require_admin, require_user
+from app.config import (
+    APP_TITLE,
+    SESSION_COOKIE_NAME,
+    SESSION_COOKIE_SAMESITE,
+    SESSION_COOKIE_SECURE,
+    SESSION_MAX_AGE_SECONDS,
+)
 from app.database import SessionLocal, get_db, init_db
-from app.models import Activity
-from app.sync_service import refresh_activities, sync_activity, sync_pending, resync_all
+from app.models import Activity, User
+from app.security import verify_password
+from app.sync_service import refresh_activities, resync_all, sync_activity, sync_pending
 from app.scheduler import start_scheduler
 
 logging.basicConfig(
@@ -36,22 +51,88 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/login", response_class=HTMLResponse)
+def login_page(
+    request: Request,
+    error: str | None = None,
+    current_user: User | None = Depends(get_current_user),
+):
+    if current_user:
+        return RedirectResponse("/", status_code=303)
+
+    return templates.TemplateResponse(
+        "login.html",
+        {
+            "request": request,
+            "title": APP_TITLE,
+            "error": error,
+        },
+    )
+
+
+@app.post("/login")
+def login(
+    db: Session = Depends(get_db),
+    email: str = Form(...),
+    password: str = Form(...),
+):
+    user = (
+        db.query(User)
+        .filter(User.email == email.strip().lower())
+        .first()
+    )
+
+    if not user or not user.is_active or not verify_password(password, user.password_hash):
+        return RedirectResponse("/login?error=1", status_code=303)
+
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=create_session_token(user.id),
+        max_age=SESSION_MAX_AGE_SECONDS,
+        httponly=True,
+        secure=SESSION_COOKIE_SECURE,
+        samesite=SESSION_COOKIE_SAMESITE,
+    )
+    return response
+
+
+@app.post("/logout")
+def logout():
+    response = RedirectResponse("/login", status_code=303)
+    response.delete_cookie(SESSION_COOKIE_NAME)
+    return response
+
+
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request, db: Session = Depends(get_db)):
+def index(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
     activities = (
         db.query(Activity)
+        .filter(Activity.user_id == current_user.id)
         .order_by(Activity.start_time.desc().nullslast(), Activity.id.desc())
         .all()
     )
 
     return templates.TemplateResponse(
         "index.html",
-        {"request": request, "activities": activities, "title": APP_TITLE},
+        {
+            "request": request,
+            "activities": activities,
+            "title": APP_TITLE,
+            "current_user": current_user,
+        },
     )
 
 
 @app.post("/refresh")
-def refresh(db: Session = Depends(get_db)):
+def refresh(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
     try:
         created, updated = refresh_activities(db)
         return {"status": "ok", "created": created, "updated": updated}
@@ -60,7 +141,16 @@ def refresh(db: Session = Depends(get_db)):
 
 
 @app.post("/sync/{activity_id}")
-def sync_single(activity_id: int, db: Session = Depends(get_db)):
+def sync_single(
+    activity_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    activity = db.get(Activity, activity_id)
+
+    if not activity or activity.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Aktivität nicht gefunden.")
+
     try:
         activity = sync_activity(db, activity_id)
         return {
@@ -69,8 +159,6 @@ def sync_single(activity_id: int, db: Session = Depends(get_db)):
             "sync_status": activity.sync_status,
             "error": activity.sync_error,
         }
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -88,7 +176,7 @@ def _run_sync_all():
 
 
 @app.post("/sync-all")
-def sync_all():
+def sync_all(current_user: User = Depends(require_admin)):
     if not progress.try_start():
         raise HTTPException(status_code=409, detail="Ein Sync läuft bereits.")
 
@@ -109,7 +197,7 @@ def _run_resync_all():
 
 
 @app.post("/resync-all")
-def resync_all_endpoint():
+def resync_all_endpoint(current_user: User = Depends(require_admin)):
     if not progress.try_start():
         raise HTTPException(status_code=409, detail="Ein Sync läuft bereits.")
 
@@ -118,5 +206,5 @@ def resync_all_endpoint():
 
 
 @app.get("/sync-status")
-def sync_status():
+def sync_status(current_user: User = Depends(require_user)):
     return progress.get_state()
