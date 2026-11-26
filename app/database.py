@@ -2,7 +2,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.config import DATA_DIR, INITIAL_ADMIN_EMAIL, INITIAL_ADMIN_PASSWORD
-from app.models import Activity, Base, User
+from app.models import Activity, Base, User, UserCredential
 from app.security import hash_password
 
 engine = create_engine(

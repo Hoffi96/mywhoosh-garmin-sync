@@ -10,7 +10,9 @@
     main { max-width: 1200px; margin: auto; }
     h1 { font-size: 1.7rem; }
     .header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-    .user { color: #9ca3af; font-size: .9rem; display: flex; align-items: center; gap: .75rem; }
+    .user { color: #9ca3af; font-size: .9rem; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+    .nav-button { display: inline-block; background: #2563eb; color: white; padding: .55rem .9rem; border-radius: .5rem; text-decoration: none; font-weight: 600; font-size: .9rem; }
+    .nav-button.secondary { background: #374151; }
     .toolbar { display: flex; gap: .75rem; margin: 1.5rem 0; flex-wrap: wrap; }
     button { background: #2563eb; border: 0; color: white; padding: .7rem 1rem; border-radius: .5rem; cursor: pointer; font-weight: 600; }
     button:disabled { opacity: .5; cursor: not-allowed; }
@@ -43,6 +45,10 @@
     <h1>{{ title }}</h1>
     <div class="user">
       <span>{{ current_user.email }}</span>
+      <a class="nav-button" href="/credentials">Zugangsdaten</a>
+      {% if current_user.role == 'admin' %}
+      <a class="nav-button secondary" href="/admin/users">Benutzer</a>
+      {% endif %}
       <form method="post" action="/logout">
         <button class="logout" type="submit">Abmelden</button>
       </form>

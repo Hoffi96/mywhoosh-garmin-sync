@@ -24,7 +24,13 @@ class MyWhooshError(Exception):
 
 
 class MyWhooshClient:
-    def __init__(self):
+    def __init__(
+        self,
+        email: str | None = None,
+        password: str | None = None,
+    ):
+        self.email = email or MYWHOOSH_EMAIL
+        self.password = password or MYWHOOSH_PASSWORD
         self.base_url = MYWHOOSH_API_BASE.rstrip("/")
         self.activities_base = MYWHOOSH_ACTIVITIES_BASE.rstrip("/") + "/"
         self.session = requests.Session()
@@ -38,15 +44,18 @@ class MyWhooshClient:
         self.token: str | None = None
 
     def login(self):
-        if not MYWHOOSH_EMAIL or not MYWHOOSH_PASSWORD:
-            raise MyWhooshError("MYWHOOSH_EMAIL oder MYWHOOSH_PASSWORD fehlt.")
+        if not self.email or not self.password:
+            raise MyWhooshError(
+                "Keine MyWhoosh-Zugangsdaten hinterlegt. "
+                "Bitte unter Zugangsdaten eintragen."
+            )
 
         url = f"{self.base_url}{MYWHOOSH_LOGIN_PATH}"
         response = self.session.post(
             url,
             json={
-                "Username": MYWHOOSH_EMAIL,
-                "Password": MYWHOOSH_PASSWORD,
+                "Username": self.email,
+                "Password": self.password,
                 "Platform": "Android",
                 "Action": 1001,
                 "CorrelationId": str(uuid.uuid4()),
@@ -171,8 +180,6 @@ class MyWhooshClient:
                 f"Keine signierte FIT-Download-URL für Aktivität {activity_file_id} erhalten."
             )
 
-        # Die signierte URL enthält bereits ihre eigene Authentifizierung.
-        # Ein zusätzlicher Bearer-Header würde die S3-Signatur ungültig machen.
         fit_response = requests.get(download_url, timeout=120)
 
         if fit_response.status_code >= 400:

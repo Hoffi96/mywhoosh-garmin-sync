@@ -24,6 +24,39 @@ class User(Base):
     )
 
 
+class UserCredential(Base):
+    __tablename__ = "user_credentials"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"),
+        unique=True,
+        index=True,
+    )
+
+    mywhoosh_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mywhoosh_password: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    garmin_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    garmin_password: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.utcnow,
+        onupdate=datetime.utcnow,
+    )
+
+    @property
+    def has_mywhoosh_credentials(self) -> bool:
+        return bool(self.mywhoosh_email and self.mywhoosh_password)
+
+    @property
+    def has_garmin_credentials(self) -> bool:
+        return bool(self.garmin_email and self.garmin_password)
+
+
 class Activity(Base):
     __tablename__ = "activities"
 

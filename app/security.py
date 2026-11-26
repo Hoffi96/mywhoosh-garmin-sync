@@ -2,7 +2,12 @@ import hashlib
 import hmac
 import os
 
+from cryptography.fernet import Fernet, InvalidToken
+
+from app.config import CREDENTIAL_ENCRYPTION_KEY
+
 _ITERATIONS = 200_000
+_fernet: Fernet | None = None
 
 
 def hash_password(password: str) -> str:
@@ -33,3 +38,35 @@ def verify_password(password: str, stored: str) -> bool:
         return hmac.compare_digest(actual, expected)
     except (ValueError, TypeError):
         return False
+
+
+def _get_fernet() -> Fernet:
+    global _fernet
+
+    if _fernet is None:
+        if not CREDENTIAL_ENCRYPTION_KEY:
+            raise RuntimeError("CREDENTIAL_ENCRYPTION_KEY ist nicht konfiguriert.")
+
+        _fernet = Fernet(CREDENTIAL_ENCRYPTION_KEY.encode())
+
+    return _fernet
+
+
+def encrypt_secret(value: str | None) -> str | None:
+    if not value:
+        return None
+
+    return _get_fernet().encrypt(value.encode()).decode()
+
+
+def decrypt_secret(value: str | None) -> str | None:
+    if not value:
+        return None
+
+    try:
+        return _get_fernet().decrypt(value.encode()).decode()
+    except (InvalidToken, ValueError) as exc:
+        raise RuntimeError(
+            "Gespeicherte Zugangsdaten konnten nicht entschlüsselt werden. "
+            "Bitte Zugangsdaten erneut hinterlegen."
+        ) from exc

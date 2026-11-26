@@ -14,16 +14,28 @@ class GarminError(Exception):
 
 
 class GarminClient:
-    def __init__(self):
-        if not GARMIN_EMAIL or not GARMIN_PASSWORD:
-            raise GarminError("GARMIN_EMAIL oder GARMIN_PASSWORD fehlt.")
+    def __init__(
+        self,
+        email: str | None = None,
+        password: str | None = None,
+        token_dir: str | None = None,
+    ):
+        self.email = email or GARMIN_EMAIL
+        self.password = password or GARMIN_PASSWORD
+        self.token_dir = token_dir or GARMIN_TOKEN_DIR
 
-        os.makedirs(GARMIN_TOKEN_DIR, exist_ok=True)
-        self.client = Garmin(GARMIN_EMAIL, GARMIN_PASSWORD)
+        if not self.email or not self.password:
+            raise GarminError(
+                "Keine Garmin-Zugangsdaten hinterlegt. "
+                "Bitte unter Zugangsdaten eintragen."
+            )
+
+        os.makedirs(self.token_dir, exist_ok=True)
+        self.client = Garmin(self.email, self.password)
 
     def _login(self):
         try:
-            self.client.login(GARMIN_TOKEN_DIR)
+            self.client.login(self.token_dir)
         except Exception as exc:
             raise GarminError(f"Garmin-Login fehlgeschlagen: {exc}") from exc
 
@@ -49,8 +61,6 @@ class GarminClient:
         except Exception as exc:
             message = str(exc)
 
-            # Garmin meldet eine bereits importierte FIT-Datei mit HTTP 409
-            # und dem internen Code 202 zurueck. Das ist kein Sync-Fehler.
             if "409" in message and "Duplicate Activity" in message:
                 logger.info(
                     "Garmin hat die Aktivitaet bereits importiert: %s",
@@ -84,7 +94,6 @@ class GarminClient:
         except Exception as exc:
             message = str(exc)
 
-            # Eine bereits gelöschte Aktivität gilt als erfolgreich entfernt.
             if "404" in message:
                 logger.info("Garmin-Aktivität %s ist nicht mehr vorhanden.", activity_id)
                 return True

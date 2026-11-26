@@ -24,6 +24,7 @@ from app.config import (
     SESSION_COOKIE_SECURE,
     SESSION_MAX_AGE_SECONDS,
 )
+from app.credentials import router as credentials_router
 from app.database import SessionLocal, get_db, init_db
 from app.models import Activity, User
 from app.security import verify_password
@@ -39,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title=APP_TITLE)
 app.include_router(admin_router)
+app.include_router(credentials_router)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 

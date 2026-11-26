@@ -3,8 +3,9 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.credentials import get_garmin_credentials, get_mywhoosh_credentials
 from app.database import SessionLocal
-from app.models import Activity
+from app.models import Activity, User, UserCredential
 from app.mywhoosh import MyWhooshClient, MyWhooshError, parse_activity
 from app.fit_tools import fix_fit, FitFixError
 from app.garmin import GarminClient, GarminError
@@ -12,7 +13,11 @@ from app.garmin import GarminClient, GarminError
 logger = logging.getLogger(__name__)
 
 
-def upsert_activity(db: Session, parsed: dict) -> Activity:
+def upsert_activity(
+    db: Session,
+    parsed: dict,
+    user_id: int | None = None,
+) -> Activity:
     activity = (
         db.query(Activity)
         .filter(Activity.mywhoosh_id == parsed["mywhoosh_id"])
@@ -22,6 +27,9 @@ def upsert_activity(db: Session, parsed: dict) -> Activity:
     if not activity:
         activity = Activity(mywhoosh_id=parsed["mywhoosh_id"])
         db.add(activity)
+
+    if user_id is not None and activity.user_id is None:
+        activity.user_id = user_id
 
     for key, value in parsed.items():
         if key != "mywhoosh_id":
@@ -38,30 +46,49 @@ def upsert_activity(db: Session, parsed: dict) -> Activity:
 
 
 def refresh_activities(db: Session, limit: int = 100) -> tuple[int, int]:
-    client = MyWhooshClient()
-    raw_activities = client.get_activities(limit=limit)
+    users = (
+        db.query(User)
+        .join(UserCredential, UserCredential.user_id == User.id)
+        .filter(User.is_active.is_(True))
+        .filter(UserCredential.mywhoosh_email.isnot(None))
+        .filter(UserCredential.mywhoosh_password.isnot(None))
+        .all()
+    )
 
     created = 0
     updated = 0
 
-    for raw in raw_activities:
+    for user in users:
         try:
-            parsed = parse_activity(raw)
-            existing = (
-                db.query(Activity)
-                .filter(Activity.mywhoosh_id == parsed["mywhoosh_id"])
-                .one_or_none()
-            )
-
-            upsert_activity(db, parsed)
-
-            if existing:
-                updated += 1
-            else:
-                created += 1
-
+            email, password = get_mywhoosh_credentials(db, user)
+            client = MyWhooshClient(email=email, password=password)
+            raw_activities = client.get_activities(limit=limit)
         except Exception as exc:
-            logger.warning("Aktivität konnte nicht verarbeitet werden: %s", exc)
+            logger.warning(
+                "MyWhoosh-Aktivitäten für Benutzer %s konnten nicht geladen werden: %s",
+                user.email,
+                exc,
+            )
+            continue
+
+        for raw in raw_activities:
+            try:
+                parsed = parse_activity(raw)
+                existing = (
+                    db.query(Activity)
+                    .filter(Activity.mywhoosh_id == parsed["mywhoosh_id"])
+                    .one_or_none()
+                )
+
+                upsert_activity(db, parsed, user_id=user.id)
+
+                if existing:
+                    updated += 1
+                else:
+                    created += 1
+
+            except Exception as exc:
+                logger.warning("Aktivität konnte nicht verarbeitet werden: %s", exc)
 
     return created, updated
 
@@ -73,6 +100,22 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
         raise ValueError("Aktivität nicht gefunden.")
 
     if activity.sync_status == "synced":
+        return activity
+
+    if not activity.user_id:
+        activity.sync_status = "failed"
+        activity.sync_error = "Kein Benutzer für diese Aktivität zugewiesen."
+        db.commit()
+        db.refresh(activity)
+        return activity
+
+    user = db.get(User, activity.user_id)
+
+    if not user:
+        activity.sync_status = "failed"
+        activity.sync_error = "Benutzer für diese Aktivität wurde nicht gefunden."
+        db.commit()
+        db.refresh(activity)
         return activity
 
     if not activity.activity_file_id:
@@ -87,7 +130,13 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
     db.commit()
 
     try:
-        client = MyWhooshClient()
+        mywhoosh_email, mywhoosh_password = get_mywhoosh_credentials(db, user)
+        garmin_email, garmin_password = get_garmin_credentials(db, user)
+
+        client = MyWhooshClient(
+            email=mywhoosh_email,
+            password=mywhoosh_password,
+        )
         fit_bytes = client.download_fit(activity.activity_file_id)
 
         try:
@@ -99,7 +148,10 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
         except FitFixError as exc:
             logger.warning("FIT-Korrektur übersprungen: %s", exc)
 
-        garmin = GarminClient()
+        garmin = GarminClient(
+            email=garmin_email,
+            password=garmin_password,
+        )
         filename = f"mywhoosh_{activity.mywhoosh_id}.fit"
         garmin_activity_id = garmin.upload_fit(fit_bytes, filename)
 
@@ -158,7 +210,6 @@ def sync_pending(
 
 
 def resync_all(db: Session, progress=None) -> list[Activity]:
-    """Löscht bekannte Garmin-Aktivitäten und lädt sie mit TSS neu hoch."""
     activities = (
         db.query(Activity)
         .order_by(Activity.start_time.desc().nullslast(), Activity.id.desc())
@@ -168,7 +219,7 @@ def resync_all(db: Session, progress=None) -> list[Activity]:
     if progress:
         progress.set_total(len(activities))
 
-    garmin = GarminClient()
+    garmin_clients: dict[int, GarminClient] = {}
 
     for activity in activities:
         if progress:
@@ -179,15 +230,33 @@ def resync_all(db: Session, progress=None) -> list[Activity]:
                 progress.item_done("skipped")
             continue
 
+        if not activity.user_id:
+            if progress:
+                progress.item_done("failed")
+            continue
+
+        user = db.get(User, activity.user_id)
+
+        if not user:
+            if progress:
+                progress.item_done("failed")
+            continue
+
         try:
-            garmin.delete_activity(activity.garmin_activity_id)
+            if user.id not in garmin_clients:
+                garmin_email, garmin_password = get_garmin_credentials(db, user)
+                garmin_clients[user.id] = GarminClient(
+                    email=garmin_email,
+                    password=garmin_password,
+                )
+
+            garmin_clients[user.id].delete_activity(activity.garmin_activity_id)
             activity.sync_status = "pending"
             activity.sync_error = None
             activity.garmin_activity_id = None
             activity.synced_at = None
             db.commit()
         except Exception as exc:
-            # Die alte Garmin-Aktivität bleibt bestehen, damit kein Duplikat entsteht.
             activity.sync_status = "synced"
             activity.sync_error = f"Erneuter Sync übersprungen: {exc}"[:4000]
             db.commit()

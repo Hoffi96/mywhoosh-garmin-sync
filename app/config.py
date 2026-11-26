@@ -26,6 +26,20 @@ if not SECRET_KEY:
         SECRET_KEY = secrets.token_urlsafe(32)
         secret_key_path.write_text(SECRET_KEY, encoding="utf-8")
 
+CREDENTIAL_ENCRYPTION_KEY = os.getenv("CREDENTIAL_ENCRYPTION_KEY", "").strip()
+
+if not CREDENTIAL_ENCRYPTION_KEY:
+    credential_key_path = DATA_DIR / "credential_key"
+
+    if credential_key_path.exists():
+        CREDENTIAL_ENCRYPTION_KEY = credential_key_path.read_text(encoding="utf-8").strip()
+
+    if not CREDENTIAL_ENCRYPTION_KEY:
+        from cryptography.fernet import Fernet
+
+        CREDENTIAL_ENCRYPTION_KEY = Fernet.generate_key().decode()
+        credential_key_path.write_text(CREDENTIAL_ENCRYPTION_KEY, encoding="utf-8")
+
 SESSION_COOKIE_NAME = os.getenv("SESSION_COOKIE_NAME", "session")
 SESSION_MAX_AGE_SECONDS = int(os.getenv("SESSION_MAX_AGE_SECONDS", "604800"))
 SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
