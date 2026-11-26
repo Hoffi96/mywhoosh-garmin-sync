@@ -11,7 +11,7 @@ from app import progress
 from app.config import APP_TITLE
 from app.database import SessionLocal, get_db, init_db
 from app.models import Activity
-from app.sync_service import refresh_activities, sync_activity, sync_pending
+from app.sync_service import refresh_activities, sync_activity, sync_pending, resync_all
 from app.scheduler import start_scheduler
 
 logging.basicConfig(
@@ -93,6 +93,27 @@ def sync_all():
         raise HTTPException(status_code=409, detail="Ein Sync läuft bereits.")
 
     threading.Thread(target=_run_sync_all, daemon=True).start()
+    return {"status": "started"}
+
+
+def _run_resync_all():
+    db = SessionLocal()
+    try:
+        resync_all(db, progress=progress)
+        progress.finish()
+    except Exception as exc:
+        logger.exception("Vollständiger erneuter Sync fehlgeschlagen")
+        progress.finish(str(exc)[:500])
+    finally:
+        db.close()
+
+
+@app.post("/resync-all")
+def resync_all_endpoint():
+    if not progress.try_start():
+        raise HTTPException(status_code=409, detail="Ein Sync läuft bereits.")
+
+    threading.Thread(target=_run_resync_all, daemon=True).start()
     return {"status": "started"}
 
 

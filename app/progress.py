@@ -10,6 +10,7 @@ _state = {
     "processed": 0,
     "synced": 0,
     "failed": 0,
+    "skipped": 0,
     "current": None,
     "error": None,
     "started_at": None,
@@ -36,6 +37,7 @@ def try_start() -> bool:
             processed=0,
             synced=0,
             failed=0,
+            skipped=0,
             current=None,
             error=None,
             started_at=datetime.utcnow().isoformat(),
@@ -50,6 +52,14 @@ def set_total(total: int) -> None:
         _state["phase"] = "Synchronisiere"
 
 
+def reset_counts() -> None:
+    with _lock:
+        _state["processed"] = 0
+        _state["synced"] = 0
+        _state["failed"] = 0
+        _state["skipped"] = 0
+
+
 def item_start(name: str | None) -> None:
     with _lock:
         _state["current"] = name or "Aktivität"
@@ -60,6 +70,8 @@ def item_done(status: str) -> None:
         _state["processed"] += 1
         if status == "synced":
             _state["synced"] += 1
+        elif status == "skipped":
+            _state["skipped"] += 1
         else:
             _state["failed"] += 1
 

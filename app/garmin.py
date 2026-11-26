@@ -64,3 +64,31 @@ class GarminClient:
                 temp_path.unlink(missing_ok=True)
             except OSError:
                 pass
+
+    def delete_activity(self, activity_id: str) -> bool:
+        self._login()
+
+        method = getattr(self.client, "delete_activity", None)
+        if not callable(method):
+            method = getattr(self.client, "delete_activity_by_id", None)
+
+        if not callable(method):
+            raise GarminError(
+                "Die installierte garminconnect-Version unterstützt kein Löschen von Aktivitäten."
+            )
+
+        try:
+            method(str(activity_id))
+            logger.info("Garmin-Aktivität %s gelöscht.", activity_id)
+            return True
+        except Exception as exc:
+            message = str(exc)
+
+            # Eine bereits gelöschte Aktivität gilt als erfolgreich entfernt.
+            if "404" in message:
+                logger.info("Garmin-Aktivität %s ist nicht mehr vorhanden.", activity_id)
+                return True
+
+            raise GarminError(
+                f"Garmin-Aktivität {activity_id} konnte nicht gelöscht werden: {exc}"
+            ) from exc

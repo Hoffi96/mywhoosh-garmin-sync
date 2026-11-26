@@ -91,7 +91,11 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
         fit_bytes = client.download_fit(activity.activity_file_id)
 
         try:
-            fit_bytes = fix_fit(fit_bytes, activity_name=activity.name)
+            fit_bytes = fix_fit(
+                fit_bytes,
+                activity_name=activity.name or "MyWhoosh Ride",
+                training_stress_score=activity.training_stress_score,
+            )
         except FitFixError as exc:
             logger.warning("FIT-Korrektur übersprungen: %s", exc)
 
@@ -119,7 +123,11 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
     return activity
 
 
-def sync_pending(db: Session, limit: int | None = None, progress=None) -> list[Activity]:
+def sync_pending(
+    db: Session,
+    limit: int | None = None,
+    progress=None,
+) -> list[Activity]:
     query = (
         db.query(Activity)
         .filter(Activity.sync_status.in_(["pending", "failed"]))
@@ -147,6 +155,54 @@ def sync_pending(db: Session, limit: int | None = None, progress=None) -> list[A
             progress.item_done(result.sync_status)
 
     return results
+
+
+def resync_all(db: Session, progress=None) -> list[Activity]:
+    """Löscht bekannte Garmin-Aktivitäten und lädt sie mit TSS neu hoch."""
+    activities = (
+        db.query(Activity)
+        .order_by(Activity.start_time.desc().nullslast(), Activity.id.desc())
+        .all()
+    )
+
+    if progress:
+        progress.set_total(len(activities))
+
+    garmin = GarminClient()
+
+    for activity in activities:
+        if progress:
+            progress.item_start(activity.name)
+
+        if not activity.garmin_activity_id:
+            if progress:
+                progress.item_done("skipped")
+            continue
+
+        try:
+            garmin.delete_activity(activity.garmin_activity_id)
+            activity.sync_status = "pending"
+            activity.sync_error = None
+            activity.garmin_activity_id = None
+            activity.synced_at = None
+            db.commit()
+        except Exception as exc:
+            # Die alte Garmin-Aktivität bleibt bestehen, damit kein Duplikat entsteht.
+            activity.sync_status = "synced"
+            activity.sync_error = f"Erneuter Sync übersprungen: {exc}"[:4000]
+            db.commit()
+
+            if progress:
+                progress.item_done("failed")
+            continue
+
+        if progress:
+            progress.item_done("pending")
+
+    if progress:
+        progress.reset_counts()
+
+    return sync_pending(db, progress=progress)
 
 
 def run_automatic_sync():
