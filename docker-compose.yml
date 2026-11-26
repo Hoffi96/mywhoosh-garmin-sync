@@ -4,13 +4,19 @@ services:
     container_name: mywhoosh-garmin-sync
     restart: unless-stopped
     ports:
-      - "8090:8000"
-    env_file:
-      - .env
+      - "8000:8000"
+    environment:
+      ConnectionStrings__Sqlite: /data/mywhoosh-garmin-sync.db
+      MyWhoosh__ApiBase: ${MYWHOOSH_API_BASE}
+      MyWhoosh__LoginPath: ${MYWHOOSH_LOGIN_PATH}
+      MyWhoosh__ActivitiesPath: ${MYWHOOSH_ACTIVITIES_PATH}
+      MyWhoosh__ActivityDownloadPath: ${MYWHOOSH_ACTIVITY_DOWNLOAD_PATH}
+      MyWhoosh__Email: ${MYWHOOSH_EMAIL}
+      MyWhoosh__Password: ${MYWHOOSH_PASSWORD}
+      Garmin__Email: ${GARMIN_EMAIL}
+      Garmin__Password: ${GARMIN_PASSWORD}
+      Garmin__TokenDirectory: /data/garmin-tokens
+      FitFix__Enabled: ${FIT_FIX_ENABLED:-false}
+      Sync__IntervalMinutes: ${SYNC_INTERVAL_MINUTES:-15}
     volumes:
-      - ./data:/app/data
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+      - ./data:/data
