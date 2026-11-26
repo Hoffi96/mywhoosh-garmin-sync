@@ -47,6 +47,17 @@ class GarminClient:
 
             return str(activity_id) if activity_id else None
         except Exception as exc:
+            message = str(exc)
+
+            # Garmin meldet eine bereits importierte FIT-Datei mit HTTP 409
+            # und dem internen Code 202 zurueck. Das ist kein Sync-Fehler.
+            if "409" in message and "Duplicate Activity" in message:
+                logger.info(
+                    "Garmin hat die Aktivitaet bereits importiert: %s",
+                    filename,
+                )
+                return None
+
             raise GarminError(f"Garmin-Upload fehlgeschlagen: {exc}") from exc
         finally:
             try:
