@@ -108,8 +108,11 @@ def logout():
 def index(
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_user),
+    current_user: User | None = Depends(get_current_user),
 ):
+    if not current_user:
+        return RedirectResponse("/login", status_code=303)
+
     activities = (
         db.query(Activity)
         .filter(Activity.user_id == current_user.id)
