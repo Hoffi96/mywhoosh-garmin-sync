@@ -11,6 +11,7 @@
     h1 { font-size: 1.7rem; }
     .toolbar { display: flex; gap: .75rem; margin: 1.5rem 0; flex-wrap: wrap; }
     button { background: #2563eb; border: 0; color: white; padding: .7rem 1rem; border-radius: .5rem; cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
     button.secondary { background: #374151; }
     table { width: 100%; border-collapse: collapse; background: #161a20; border-radius: .75rem; overflow: hidden; }
     th, td { padding: .75rem; text-align: left; border-bottom: 1px solid #262b33; font-size: .9rem; }
@@ -22,6 +23,13 @@
     .failed { background: #7f1d1d; color: #fecaca; }
     .error { color: #fca5a5; font-size: .8rem; max-width: 350px; display: block; overflow-wrap: anywhere; }
     .empty { padding: 2rem; text-align: center; color: #9ca3af; }
+    #progress-panel { display: none; background: #161a20; border: 1px solid #262b33; border-radius: .75rem; padding: 1rem 1.25rem; margin: 0 0 1.5rem; }
+    #progress-title { font-weight: 600; margin-bottom: .25rem; }
+    #progress-current { color: #9ca3af; font-size: .85rem; min-height: 1.2em; margin-bottom: .6rem; overflow-wrap: anywhere; }
+    .bar { background: #262b33; border-radius: 999px; height: .9rem; overflow: hidden; }
+    #progress-fill { background: linear-gradient(90deg, #2563eb, #22c55e); height: 100%; width: 0%; transition: width .4s ease; }
+    #progress-stats { margin-top: .6rem; font-size: .85rem; color: #d1d5db; }
+    #progress-stats .bad { color: #fca5a5; }
   </style>
 </head>
 <body>
@@ -30,8 +38,15 @@
   <p>Automatische Übertragung von MyWhoosh-Aktivitäten zu Garmin Connect.</p>
 
   <div class="toolbar">
-    <button onclick="post('/refresh', 'MyWhoosh-Aktivitäten werden aktualisiert …')">MyWhoosh aktualisieren</button>
-    <button onclick="post('/sync-all', 'Gesamte offene Historie wird synchronisiert …')">Gesamte Historie syncen</button>
+    <button id="btn-refresh" onclick="post('/refresh', 'MyWhoosh-Aktivitäten werden aktualisiert …')">MyWhoosh aktualisieren</button>
+    <button id="btn-sync-all" onclick="startSyncAll()">Gesamte Historie syncen</button>
+  </div>
+
+  <div id="progress-panel">
+    <div id="progress-title">Synchronisiere …</div>
+    <div id="progress-current"></div>
+    <div class="bar"><div id="progress-fill"></div></div>
+    <div id="progress-stats"></div>
   </div>
 
   {% if activities %}
@@ -71,16 +86,102 @@
 </main>
 
 <script>
+let pollTimer = null;
+
+function setButtons(disabled) {
+  document.querySelectorAll('button').forEach(b => b.disabled = disabled);
+}
+
 async function post(url, message) {
   if (!confirm(message)) return;
-  const response = await fetch(url, { method: 'POST' });
+  setButtons(true);
+  try {
+    const response = await fetch(url, { method: 'POST' });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      alert('Fehler: ' + (result.detail || response.statusText));
+      setButtons(false);
+      return;
+    }
+    location.reload();
+  } catch (e) {
+    alert('Fehler: ' + e);
+    setButtons(false);
+  }
+}
+
+function renderProgress(s) {
+  const panel = document.getElementById('progress-panel');
+  panel.style.display = 'block';
+
+  const total = s.total || 0;
+  const title = document.getElementById('progress-title');
+  if (s.running) {
+    title.textContent = total
+      ? `Synchronisiere Aktivität ${Math.min(s.processed + 1, total)} von ${total} (${s.percent} %)`
+      : 'Offene Aktivitäten werden ermittelt …';
+  } else if (s.error) {
+    title.textContent = 'Sync abgebrochen: ' + s.error;
+  } else {
+    title.textContent = `Fertig: ${s.processed} von ${total} verarbeitet`;
+  }
+
+  document.getElementById('progress-current').textContent = s.current ? '→ ' + s.current : '';
+  document.getElementById('progress-fill').style.width = (s.running || s.processed ? s.percent : 0) + '%';
+  document.getElementById('progress-stats').innerHTML =
+    `Erfolgreich: ${s.synced} · <span class="${s.failed ? 'bad' : ''}">Fehlgeschlagen: ${s.failed}</span>`;
+}
+
+async function pollStatus() {
+  try {
+    const response = await fetch('/sync-status');
+    const s = await response.json();
+
+    if (s.running) {
+      renderProgress(s);
+      setButtons(true);
+      return;
+    }
+
+    clearInterval(pollTimer);
+    pollTimer = null;
+
+    if (s.started_at) {
+      renderProgress(s);
+      setTimeout(() => location.reload(), 1500);
+    } else {
+      setButtons(false);
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function beginPolling() {
+  setButtons(true);
+  if (!pollTimer) pollTimer = setInterval(pollStatus, 1000);
+  pollStatus();
+}
+
+async function startSyncAll() {
+  if (!confirm('Gesamte offene Historie wird synchronisiert …')) return;
+  setButtons(true);
+  const response = await fetch('/sync-all', { method: 'POST' });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
+  if (!response.ok && response.status !== 409) {
     alert('Fehler: ' + (result.detail || response.statusText));
+    setButtons(false);
     return;
   }
-  location.reload();
+  beginPolling();
 }
+
+(async function init() {
+  try {
+    const s = await (await fetch('/sync-status')).json();
+    if (s.running) beginPolling();
+  } catch (e) {}
+})();
 </script>
 </body>
 </html>

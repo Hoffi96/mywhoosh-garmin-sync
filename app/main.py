@@ -1,4 +1,5 @@
 import logging
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Depends, HTTPException
@@ -6,8 +7,9 @@ from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from app import progress
 from app.config import APP_TITLE
-from app.database import get_db, init_db
+from app.database import SessionLocal, get_db, init_db
 from app.models import Activity
 from app.sync_service import refresh_activities, sync_activity, sync_pending
 from app.scheduler import start_scheduler
@@ -73,15 +75,27 @@ def sync_single(activity_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=502, detail=str(exc))
 
 
-@app.post("/sync-all")
-def sync_all(db: Session = Depends(get_db)):
+def _run_sync_all():
+    db = SessionLocal()
     try:
-        results = sync_pending(db)
-        return {
-            "status": "ok",
-            "processed": len(results),
-            "synced": sum(1 for a in results if a.sync_status == "synced"),
-            "failed": sum(1 for a in results if a.sync_status == "failed"),
-        }
+        sync_pending(db, progress=progress)
+        progress.finish()
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        logger.exception("Gesamter Sync fehlgeschlagen")
+        progress.finish(str(exc)[:500])
+    finally:
+        db.close()
+
+
+@app.post("/sync-all")
+def sync_all():
+    if not progress.try_start():
+        raise HTTPException(status_code=409, detail="Ein Sync läuft bereits.")
+
+    threading.Thread(target=_run_sync_all, daemon=True).start()
+    return {"status": "started"}
+
+
+@app.get("/sync-status")
+def sync_status():
+    return progress.get_state()

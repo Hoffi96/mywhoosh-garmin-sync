@@ -119,7 +119,7 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
     return activity
 
 
-def sync_pending(db: Session, limit: int | None = None) -> list[Activity]:
+def sync_pending(db: Session, limit: int | None = None, progress=None) -> list[Activity]:
     query = (
         db.query(Activity)
         .filter(Activity.sync_status.in_(["pending", "failed"]))
@@ -132,9 +132,19 @@ def sync_pending(db: Session, limit: int | None = None) -> list[Activity]:
     activities = query.all()
     results = []
 
+    if progress:
+        progress.set_total(len(activities))
+
     for activity in activities:
+        if progress:
+            progress.item_start(activity.name)
+
         db.expire(activity)
-        results.append(sync_activity(db, activity.id))
+        result = sync_activity(db, activity.id)
+        results.append(result)
+
+        if progress:
+            progress.item_done(result.sync_status)
 
     return results
 
