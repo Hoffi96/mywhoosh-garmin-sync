@@ -147,20 +147,20 @@ class MyWhooshClient:
 
         return activities[:limit]
 
-    def download_fit(self, activity_id: str) -> bytes:
+    def download_fit(self, activity_file_id: str) -> bytes:
         if not self.token:
             self.login()
 
         url = f"{self.activities_base}{MYWHOOSH_ACTIVITY_DOWNLOAD_PATH}"
         response = self.session.post(
             url,
-            json={"fileId": activity_id},
+            json={"fileId": activity_file_id},
             timeout=30,
         )
 
         if response.status_code >= 400:
             raise MyWhooshError(
-                f"FIT-Download fehlgeschlagen für {activity_id}: "
+                f"FIT-Download fehlgeschlagen für {activity_file_id}: "
                 f"HTTP {response.status_code}: {response.text[:500]}"
             )
 
@@ -168,15 +168,17 @@ class MyWhooshClient:
 
         if not download_url or not isinstance(download_url, str):
             raise MyWhooshError(
-                f"Keine signierte FIT-Download-URL für Aktivität {activity_id} erhalten."
+                f"Keine signierte FIT-Download-URL für Aktivität {activity_file_id} erhalten."
             )
 
-        fit_response = self.session.get(download_url, timeout=120)
+        # Die signierte URL enthält bereits ihre eigene Authentifizierung.
+        # Ein zusätzlicher Bearer-Header würde die S3-Signatur ungültig machen.
+        fit_response = requests.get(download_url, timeout=120)
 
         if fit_response.status_code >= 400:
             raise MyWhooshError(
-                f"FIT-Datei konnte nicht geladen werden für {activity_id}: "
-                f"HTTP {fit_response.status_code}"
+                f"FIT-Datei konnte nicht geladen werden für {activity_file_id}: "
+                f"HTTP {fit_response.status_code}: {fit_response.text[:500]}"
             )
 
         return fit_response.content
