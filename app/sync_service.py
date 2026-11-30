@@ -45,6 +45,40 @@ def upsert_activity(
     return activity
 
 
+def refresh_user_activities(
+    db: Session,
+    user: User,
+    limit: int = 100,
+) -> tuple[int, int]:
+    email, password = get_mywhoosh_credentials(db, user)
+    client = MyWhooshClient(email=email, password=password)
+    raw_activities = client.get_activities(limit=limit)
+
+    created = 0
+    updated = 0
+
+    for raw in raw_activities:
+        try:
+            parsed = parse_activity(raw)
+            existing = (
+                db.query(Activity)
+                .filter(Activity.mywhoosh_id == parsed["mywhoosh_id"])
+                .one_or_none()
+            )
+
+            upsert_activity(db, parsed, user_id=user.id)
+
+            if existing:
+                updated += 1
+            else:
+                created += 1
+
+        except Exception as exc:
+            logger.warning("Aktivität konnte nicht verarbeitet werden: %s", exc)
+
+    return created, updated
+
+
 def refresh_activities(db: Session, limit: int = 100) -> tuple[int, int]:
     users = (
         db.query(User)
@@ -60,35 +94,15 @@ def refresh_activities(db: Session, limit: int = 100) -> tuple[int, int]:
 
     for user in users:
         try:
-            email, password = get_mywhoosh_credentials(db, user)
-            client = MyWhooshClient(email=email, password=password)
-            raw_activities = client.get_activities(limit=limit)
+            user_created, user_updated = refresh_user_activities(db, user, limit=limit)
+            created += user_created
+            updated += user_updated
         except Exception as exc:
             logger.warning(
                 "MyWhoosh-Aktivitäten für Benutzer %s konnten nicht geladen werden: %s",
                 user.email,
                 exc,
             )
-            continue
-
-        for raw in raw_activities:
-            try:
-                parsed = parse_activity(raw)
-                existing = (
-                    db.query(Activity)
-                    .filter(Activity.mywhoosh_id == parsed["mywhoosh_id"])
-                    .one_or_none()
-                )
-
-                upsert_activity(db, parsed, user_id=user.id)
-
-                if existing:
-                    updated += 1
-                else:
-                    created += 1
-
-            except Exception as exc:
-                logger.warning("Aktivität konnte nicht verarbeitet werden: %s", exc)
 
     return created, updated
 

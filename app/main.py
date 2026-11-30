@@ -23,12 +23,19 @@ from app.config import (
     SESSION_COOKIE_SAMESITE,
     SESSION_COOKIE_SECURE,
     SESSION_MAX_AGE_SECONDS,
+    SYNC_INTERVAL_MINUTES,
 )
 from app.credentials import router as credentials_router
 from app.database import SessionLocal, get_db, init_db
 from app.models import Activity, User
 from app.security import verify_password
-from app.sync_service import refresh_activities, resync_all, sync_activity, sync_pending
+from app.sync_service import (
+    refresh_activities,
+    refresh_user_activities,
+    resync_all,
+    sync_activity,
+    sync_pending,
+)
 from app.scheduler import start_scheduler
 
 logging.basicConfig(
@@ -131,8 +138,22 @@ def index(
             "activities": activities,
             "title": APP_TITLE,
             "current_user": current_user,
+            "sync_interval_minutes": SYNC_INTERVAL_MINUTES,
         },
     )
+
+
+@app.post("/refresh-my")
+def refresh_my(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    try:
+        created, updated = refresh_user_activities(db, current_user)
+        return {"status": "ok", "created": created, "updated": updated}
+    except Exception as exc:
+        logger.exception("Aktualisierung für Benutzer %s fehlgeschlagen", current_user.email)
+        raise HTTPException(status_code=502, detail=str(exc))
 
 
 @app.post("/refresh")

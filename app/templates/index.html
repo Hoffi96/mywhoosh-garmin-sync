@@ -13,7 +13,8 @@
     .user { color: #9ca3af; font-size: .9rem; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
     .nav-button { display: inline-block; background: #2563eb; color: white; padding: .55rem .9rem; border-radius: .5rem; text-decoration: none; font-weight: 600; font-size: .9rem; }
     .nav-button.secondary { background: #374151; }
-    .toolbar { display: flex; gap: .75rem; margin: 1.5rem 0; flex-wrap: wrap; }
+    .toolbar { display: flex; gap: .75rem; margin: 1.5rem 0 .5rem; flex-wrap: wrap; }
+    .hint { color: #9ca3af; font-size: .85rem; margin: 0 0 1.5rem; }
     button { background: #2563eb; border: 0; color: white; padding: .7rem 1rem; border-radius: .5rem; cursor: pointer; font-weight: 600; }
     button:disabled { opacity: .5; cursor: not-allowed; }
     button.secondary { background: #374151; }
@@ -57,13 +58,15 @@
 
   <p>Automatische Übertragung von MyWhoosh-Aktivitäten zu Garmin Connect.</p>
 
-  {% if current_user.role == 'admin' %}
   <div class="toolbar">
-    <button id="btn-refresh" onclick="post('/refresh', 'MyWhoosh-Aktivitäten werden aktualisiert …')">MyWhoosh aktualisieren</button>
+    <button id="btn-refresh-my" onclick="post('/refresh-my', 'Deine MyWhoosh-Aktivitäten werden aktualisiert …')">Meine MyWhoosh-Aktivitäten aktualisieren</button>
+    {% if current_user.role == 'admin' %}
+    <button id="btn-refresh" class="secondary" onclick="post('/refresh', 'MyWhoosh-Aktivitäten aller Benutzer werden aktualisiert …')">Alle Benutzer aktualisieren</button>
     <button id="btn-sync-all" onclick="startSyncAll()">Gesamte Historie syncen</button>
     <button id="btn-resync-all" class="danger" onclick="startResyncAll()">Alle neu synchronisieren (löscht &amp; ersetzt in Garmin)</button>
+    {% endif %}
   </div>
-  {% endif %}
+  <p class="hint">Automatische Aktualisierung und Synchronisierung alle {{ sync_interval_minutes }} Minuten.</p>
 
   <div id="progress-panel">
     <div id="progress-title">Synchronisiere …</div>
@@ -104,7 +107,7 @@
     </tbody>
   </table>
   {% else %}
-  <div class="empty">Noch keine Aktivitäten gefunden.<br>Klicke auf „MyWhoosh aktualisieren“.</div>
+  <div class="empty">Noch keine Aktivitäten gefunden.<br>Klicke auf „Meine MyWhoosh-Aktivitäten aktualisieren“.</div>
   {% endif %}
 </main>
 
