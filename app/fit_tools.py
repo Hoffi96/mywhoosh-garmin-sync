@@ -28,6 +28,7 @@ def fix_fit(
 
     try:
         import fit_tool
+        from fit_tool.definition_message import DefinitionMessage
         from fit_tool.fit_file_builder import FitFileBuilder
         from fit_tool.profile.messages.session_message import SessionMessage
         from fit_tool.profile.messages.record_message import RecordMessage
@@ -49,10 +50,15 @@ def fix_fit(
         except Exception as exc:
             raise FitFixError(f"FIT-Datei konnte nicht gelesen werden: {exc}") from exc
 
+        messages = [
+            r.message for r in fit_file.records
+            if not isinstance(r.message, DefinitionMessage)
+        ]
+
         session = None
         records = []
 
-        for message in fit_file.messages:
+        for message in messages:
             if isinstance(message, RecordMessage):
                 records.append(message)
             elif isinstance(message, SessionMessage):
@@ -93,7 +99,7 @@ def fix_fit(
                         logger.warning("TSS konnte nicht in %s geschrieben werden: %s", field, exc)
 
         has_device_info = False
-        for message in fit_file.messages:
+        for message in messages:
             if isinstance(message, FileIdMessage):
                 message.manufacturer = GARMIN_MANUFACTURER
                 message.product = GARMIN_PRODUCT
@@ -111,7 +117,7 @@ def fix_fit(
 
         builder = FitFileBuilder(auto_define=True)
         device_info_added = has_device_info
-        for message in fit_file.messages:
+        for message in messages:
             if isinstance(message, RecordMessage) and hasattr(message, "temperature"):
                 message.temperature = None
             builder.add(message)
