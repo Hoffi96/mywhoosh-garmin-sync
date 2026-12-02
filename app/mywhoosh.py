@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import uuid
 from datetime import datetime
 from typing import Any
@@ -17,6 +18,8 @@ from app.config import (
 )
 
 logger = logging.getLogger(__name__)
+
+FTP_WATTS = float(os.getenv("FTP_WATTS", "0") or 0)
 
 
 class MyWhooshError(Exception):
@@ -215,6 +218,15 @@ class MyWhooshClient:
         return fit_response.content
 
 
+def estimate_tss(avg_power: float, duration_seconds: int) -> float:
+    """Schätzt den TSS aus Durchschnittsleistung (statt NP) und FTP_WATTS."""
+    if FTP_WATTS <= 0 or avg_power <= 0 or duration_seconds <= 0:
+        return 0.0
+
+    intensity = avg_power / FTP_WATTS
+    return duration_seconds / 3600 * intensity * intensity * 100
+
+
 def parse_activity(raw: dict[str, Any]) -> dict[str, Any]:
     def first(*keys, default=None):
         for key in keys:
@@ -253,19 +265,25 @@ def parse_activity(raw: dict[str, Any]) -> dict[str, Any]:
 
     distance = first("distance", "distanceMeters", default=0) or 0
 
+    average_power = float(first("watt", "avgPower", "averagePower", "avgWatts", default=0) or 0)
+
+    tss = float(first("tss", "trainingStressScore", default=0) or 0)
+    if tss <= 0:
+        tss = estimate_tss(average_power, duration_seconds)
+
     return {
         "mywhoosh_id": activity_id,
         "name": str(first("title", "name", "activityName", default="MyWhoosh Activity")),
         "start_time": start_time,
         "duration_seconds": duration_seconds,
         "distance_meters": float(distance) * 1000 if distance and distance < 10000 else float(distance),
-        "average_power_watts": float(first("watt", "avgPower", "averagePower", "avgWatts", default=0) or 0),
+        "average_power_watts": average_power,
         "max_power_watts": float(first("maxPower", "maxWatts", default=0) or 0),
         "average_heart_rate": float(first("heartrate", "avgHr", "averageHeartRate", "avgHeartRate", default=0) or 0),
         "max_heart_rate": float(first("maxHr", "maxHeartRate", default=0) or 0),
         "average_cadence": float(first("avgCadence", "averageCadence", default=0) or 0),
-        "total_work_kj": float(first("work", "totalWork", "kj", default=0) or 0),
-        "training_stress_score": float(first("tss", "trainingStressScore", default=0) or 0),
+        "total_work_kj": float(first("work", "totalWork", "totalWorkout", "kj", default=0) or 0),
+        "training_stress_score": tss,
         "intensity_factor": float(first("if", "intensityFactor", default=0) or 0),
         "raw_payload": json.dumps(raw, ensure_ascii=False),
         "activity_file_id": file_id,
