@@ -199,6 +199,29 @@ def sync_single(
         raise HTTPException(status_code=502, detail=str(exc))
 
 
+@app.post("/resync/{activity_id}")
+def resync_single(
+    activity_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_user),
+):
+    activity = db.get(Activity, activity_id)
+
+    if not activity or activity.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Aktivität nicht gefunden.")
+
+    activity.sync_status = "pending"
+    activity.sync_error = None
+    db.commit()
+
+    activity = sync_activity(db, activity_id)
+    return {
+        "status": "ok",
+        "sync_status": activity.sync_status,
+        "error": activity.sync_error,
+    }
+
+
 def _run_sync_all():
     db = SessionLocal()
     try:

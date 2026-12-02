@@ -100,7 +100,10 @@
         <td>
           {% if activity.sync_status != 'synced' %}
           <button class="secondary" onclick="post('/sync/{{ activity.id }}', 'Aktivität wird synchronisiert …')">Sync</button>
-          {% else %}<span title="Garmin-ID: {{ activity.garmin_activity_id or 'unbekannt' }}">✓</span>{% endif %}
+          {% else %}
+          <span title="Garmin-ID: {{ activity.garmin_activity_id or 'unbekannt' }}">✓</span>
+          <button class="secondary" onclick="post('/resync/{{ activity.id }}', 'Diese Aktivität erneut zu Garmin hochladen?')">↻</button>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}
