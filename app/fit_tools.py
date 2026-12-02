@@ -1,10 +1,16 @@
 import logging
+import os
 import tempfile
 from pathlib import Path
 
 from app.config import FIT_FIX_ENABLED
 
 logger = logging.getLogger(__name__)
+
+GARMIN_MANUFACTURER = 1
+GARMIN_PRODUCT = int(os.getenv("FIT_GARMIN_PRODUCT", "3122"))  # 3122 = Edge 830
+GARMIN_SERIAL = int(os.getenv("FIT_GARMIN_SERIAL", "3400000001"))
+GARMIN_SW_VERSION = 20.0
 
 
 class FitFixError(Exception):
@@ -16,7 +22,7 @@ def fix_fit(
     activity_name: str = "MyWhoosh Ride",
     training_stress_score: float | None = None,
 ) -> bytes:
-    """Bereitet eine MyWhoosh-FIT-Datei für Garmin Connect auf."""
+    """Bereitet eine MyWhoosh-FIT-Datei für Garmin Connect auf (emuliert ein Garmin-Gerät)."""
     if not FIT_FIX_ENABLED:
         return content
 
@@ -25,6 +31,8 @@ def fix_fit(
         from fit_tool.fit_file_builder import FitFileBuilder
         from fit_tool.profile.messages.session_message import SessionMessage
         from fit_tool.profile.messages.record_message import RecordMessage
+        from fit_tool.profile.messages.file_id_message import FileIdMessage
+        from fit_tool.profile.messages.device_info_message import DeviceInfoMessage
     except ImportError as exc:
         raise FitFixError(
             "FIT-Bearbeitungsbibliothek nicht verfügbar. "
@@ -76,37 +84,46 @@ def fix_fit(
             session.avg_cadence = round(sum(cadences) / len(cadences))
 
         if training_stress_score and training_stress_score > 0:
-            tss_written = False
-            for field in (
-                "training_stress_score",
-                "total_training_stress_score",
-            ):
+            for field in ("training_stress_score", "total_training_stress_score"):
                 if hasattr(session, field):
                     try:
                         setattr(session, field, round(training_stress_score))
-                        tss_written = True
                         break
                     except Exception as exc:
-                        logger.warning(
-                            "TSS konnte nicht in FIT-Feld %s geschrieben werden: %s",
-                            field,
-                            exc,
-                        )
+                        logger.warning("TSS konnte nicht in %s geschrieben werden: %s", field, exc)
 
-            if not tss_written:
-                logger.warning(
-                    "FIT-Session unterstützt kein TSS-Feld; TSS bleibt unverändert."
-                )
-
-        session.manufacturer = 1
-        session.product = 2891
-        session.sw_version = 1000
+        has_device_info = False
+        for message in fit_file.messages:
+            if isinstance(message, FileIdMessage):
+                message.manufacturer = GARMIN_MANUFACTURER
+                message.product = GARMIN_PRODUCT
+                message.serial_number = GARMIN_SERIAL
+            elif isinstance(message, DeviceInfoMessage):
+                has_device_info = True
+                message.manufacturer = GARMIN_MANUFACTURER
+                message.product = GARMIN_PRODUCT
+                message.serial_number = GARMIN_SERIAL
+                message.software_version = GARMIN_SW_VERSION
+                try:
+                    message.garmin_product = GARMIN_PRODUCT
+                except Exception:
+                    pass
 
         builder = FitFileBuilder(auto_define=True)
+        device_info_added = has_device_info
         for message in fit_file.messages:
             if isinstance(message, RecordMessage) and hasattr(message, "temperature"):
                 message.temperature = None
             builder.add(message)
+            if isinstance(message, FileIdMessage) and not device_info_added:
+                info = DeviceInfoMessage()
+                info.device_index = 0
+                info.manufacturer = GARMIN_MANUFACTURER
+                info.product = GARMIN_PRODUCT
+                info.serial_number = GARMIN_SERIAL
+                info.software_version = GARMIN_SW_VERSION
+                builder.add(info)
+                device_info_added = True
 
         output = builder.build()
         output.to_file(str(target))
