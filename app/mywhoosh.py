@@ -74,6 +74,13 @@ class MyWhooshClient:
         token = self._find_token(data)
 
         if not token:
+            logger.error(
+                "MyWhoosh-Login ohne Token: HTTP %s | URL %s | Content-Type: %s | Body: %s",
+                response.status_code,
+                response.url,
+                response.headers.get("Content-Type", ""),
+                response.text[:5000],
+            )
             raise MyWhooshError(
                 "Kein MyWhoosh-Token gefunden. Bitte MYWHOOSH_LOGIN_PATH bzw. API-Antwort prüfen."
             )
@@ -185,7 +192,7 @@ class MyWhooshClient:
         if fit_response.status_code >= 400:
             raise MyWhooshError(
                 f"FIT-Datei konnte nicht geladen werden für {activity_file_id}: "
-                f"HTTP {fit_response.status_code}: {fit_response.text[:500]}"
+                f"HTTP {fit_response.status_code}: {response.text[:500]}"
             )
 
         return fit_response.content
