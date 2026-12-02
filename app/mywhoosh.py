@@ -23,6 +23,10 @@ class MyWhooshError(Exception):
     pass
 
 
+class MyWhooshSessionConflictError(MyWhooshError):
+    pass
+
+
 class MyWhooshClient:
     def __init__(
         self,
@@ -71,6 +75,19 @@ class MyWhooshClient:
             )
 
         data = self._json(response)
+
+        if data.get("Success") is False:
+            message = data.get("Message") or "MyWhoosh-Login fehlgeschlagen."
+
+            if "already logged in from another device" in message.lower():
+                raise MyWhooshSessionConflictError(
+                    "MyWhoosh ist bereits auf einem anderen Gerät angemeldet. "
+                    "Bitte die andere MyWhoosh-Sitzung beenden und es erneut versuchen. "
+                    f"MyWhoosh-Meldung: {message}"
+                )
+
+            raise MyWhooshError(f"MyWhoosh-Login fehlgeschlagen: {message}")
+
         token = self._find_token(data)
 
         if not token:

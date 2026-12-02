@@ -36,6 +36,7 @@ from app.sync_service import (
     sync_activity,
     sync_pending,
 )
+from app.mywhoosh import MyWhooshSessionConflictError
 from app.scheduler import start_scheduler
 
 logging.basicConfig(
@@ -151,6 +152,13 @@ def refresh_my(
     try:
         created, updated = refresh_user_activities(db, current_user)
         return {"status": "ok", "created": created, "updated": updated}
+    except MyWhooshSessionConflictError as exc:
+        logger.warning(
+            "MyWhoosh-Sitzungskonflikt für Benutzer %s: %s",
+            current_user.email,
+            exc,
+        )
+        raise HTTPException(status_code=409, detail=str(exc))
     except Exception as exc:
         logger.exception("Aktualisierung für Benutzer %s fehlgeschlagen", current_user.email)
         raise HTTPException(status_code=502, detail=str(exc))
