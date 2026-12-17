@@ -71,6 +71,11 @@
             <button class="secondary" type="submit">Rolle speichern</button>
           </form>
 
+          <form class="inline" method="post" action="/admin/users/{{ user.id }}/email">
+            <input name="email" type="email" value="{{ user.email }}" required autocomplete="off">
+            <button class="secondary" type="submit">E-Mail ändern</button>
+          </form>
+
           <form class="inline" method="post" action="/admin/users/{{ user.id }}/password">
             <input name="password" type="password" minlength="{{ min_password_length }}" placeholder="Neues Passwort" required autocomplete="new-password">
             <button class="danger" type="submit">Passwort setzen</button>
