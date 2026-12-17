@@ -194,12 +194,16 @@ def sync_pending(
     db: Session,
     limit: int | None = None,
     progress=None,
+    user_id: int | None = None,
 ) -> list[Activity]:
     query = (
         db.query(Activity)
         .filter(Activity.sync_status.in_(["pending", "failed"]))
         .order_by(Activity.start_time.desc().nullslast(), Activity.id.desc())
     )
+
+    if user_id is not None:
+        query = query.filter(Activity.user_id == user_id)
 
     if limit:
         query = query.limit(limit)

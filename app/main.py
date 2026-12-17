@@ -16,7 +16,13 @@ from sqlalchemy.orm import Session
 
 from app import progress
 from app.admin import router as admin_router
-from app.auth import create_session_token, get_current_user, require_admin, require_user
+from app.auth import (
+    IMPERSONATION_COOKIE_NAME,
+    create_session_token,
+    get_current_user,
+    require_admin,
+    require_user,
+)
 from app.config import (
     APP_TITLE,
     SESSION_COOKIE_NAME,
@@ -98,6 +104,7 @@ def login(
         return RedirectResponse("/login?error=1", status_code=303)
 
     response = RedirectResponse("/", status_code=303)
+    response.delete_cookie(IMPERSONATION_COOKIE_NAME)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=create_session_token(user.id),
@@ -113,6 +120,7 @@ def login(
 def logout():
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE_NAME)
+    response.delete_cookie(IMPERSONATION_COOKIE_NAME)
     return response
 
 
@@ -139,6 +147,7 @@ def index(
             "activities": activities,
             "title": APP_TITLE,
             "current_user": current_user,
+            "impersonator": getattr(current_user, "impersonated_by", None),
             "sync_interval_minutes": SYNC_INTERVAL_MINUTES,
         },
     )
@@ -240,6 +249,27 @@ def sync_all(current_user: User = Depends(require_admin)):
         raise HTTPException(status_code=409, detail="Ein Sync läuft bereits.")
 
     threading.Thread(target=_run_sync_all, daemon=True).start()
+    return {"status": "started"}
+
+
+def _run_sync_user(user_id: int):
+    db = SessionLocal()
+    try:
+        sync_pending(db, progress=progress, user_id=user_id)
+        progress.finish()
+    except Exception as exc:
+        logger.exception("Sync für Benutzer %s fehlgeschlagen", user_id)
+        progress.finish(str(exc)[:500])
+    finally:
+        db.close()
+
+
+@app.post("/sync-my")
+def sync_my(current_user: User = Depends(require_user)):
+    if not progress.try_start():
+        raise HTTPException(status_code=409, detail="Ein Sync läuft bereits.")
+
+    threading.Thread(target=_run_sync_user, args=(current_user.id,), daemon=True).start()
     return {"status": "started"}
 
 

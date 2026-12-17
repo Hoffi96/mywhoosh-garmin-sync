@@ -15,6 +15,8 @@ from app.config import (
 from app.database import get_db
 from app.models import User
 
+IMPERSONATION_COOKIE_NAME = "mywhoosh_impersonate"
+
 
 def _sign(payload: bytes) -> str:
     return hmac.new(
@@ -56,10 +58,11 @@ def verify_session_token(token: str) -> int | None:
         return None
 
 
-def get_current_user(
+def get_real_user(
     request: Request,
-    db: Session = Depends(get_db),
+    db: Session,
 ) -> User | None:
+    """Der tatsächlich angemeldete Benutzer (ohne Impersonation)."""
     token = request.cookies.get(SESSION_COOKIE_NAME)
 
     if not token:
@@ -76,6 +79,35 @@ def get_current_user(
         return None
 
     return user
+
+
+def get_current_user(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Effektiver Benutzer: bei aktiver Impersonation der Zielbenutzer."""
+    real_user = get_real_user(request, db)
+
+    if not real_user or real_user.role != "admin":
+        return real_user
+
+    token = request.cookies.get(IMPERSONATION_COOKIE_NAME)
+
+    if not token:
+        return real_user
+
+    target_id = verify_session_token(token)
+
+    if target_id is None or target_id == real_user.id:
+        return real_user
+
+    target = db.get(User, target_id)
+
+    if not target or not target.is_active:
+        return real_user
+
+    target.impersonated_by = real_user
+    return target
 
 
 def require_user(
@@ -97,7 +129,14 @@ def require_admin(
     request: Request,
     db: Session = Depends(get_db),
 ) -> User:
-    user = require_user(request, db)
+    """Prüft immer den echten Benutzer, auch während einer Impersonation."""
+    user = get_real_user(request, db)
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Nicht angemeldet.",
+        )
 
     if user.role != "admin":
         raise HTTPException(

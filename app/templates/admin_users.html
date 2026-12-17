@@ -55,6 +55,10 @@
         <td><span class="badge {{ 'active' if user.is_active else 'inactive' }}">{{ 'aktiv' if user.is_active else 'deaktiviert' }}</span></td>
         <td>{{ user.created_at.strftime('%d.%m.%Y') if user.created_at else '—' }}</td>
         <td>
+          <form class="inline" method="post" action="/admin/users/{{ user.id }}/impersonate">
+            <button type="submit" {% if user.id == current_user.id or not user.is_active %}disabled{% endif %}>Als Benutzer anmelden</button>
+          </form>
+
           <form class="inline" method="post" action="/admin/users/{{ user.id }}/toggle">
             <button class="{{ 'secondary' if user.is_active else '' }}" type="submit" {% if user.id == current_user.id %}disabled{% endif %}>{{ 'Deaktivieren' if user.is_active else 'Aktivieren' }}</button>
           </form>
