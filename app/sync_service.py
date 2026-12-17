@@ -165,6 +165,7 @@ def sync_activity(db: Session, activity_id: int) -> Activity:
         garmin = GarminClient(
             email=garmin_email,
             password=garmin_password,
+            user_id=user.id,
         )
         filename = f"mywhoosh_{activity.mywhoosh_id}.fit"
         garmin_activity_id = garmin.upload_fit(fit_bytes, filename)
@@ -262,6 +263,7 @@ def resync_all(db: Session, progress=None) -> list[Activity]:
                 garmin_clients[user.id] = GarminClient(
                     email=garmin_email,
                     password=garmin_password,
+                    user_id=user.id,
                 )
 
             garmin_clients[user.id].delete_activity(activity.garmin_activity_id)
