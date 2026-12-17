@@ -6,8 +6,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
-from app.auth import require_admin
-from app.config import APP_TITLE
+from app.auth import IMPERSONATION_COOKIE_NAME, create_session_token, require_admin
+from app.config import (
+    APP_TITLE,
+    SESSION_COOKIE_SAMESITE,
+    SESSION_COOKIE_SECURE,
+    SESSION_MAX_AGE_SECONDS,
+)
 from app.database import get_db
 from app.models import User
 from app.security import hash_password
@@ -175,3 +180,41 @@ def reset_password(
     db.commit()
 
     return _back(message=f"Passwort von {user.email} wurde zurückgesetzt.")
+
+
+@router.post("/users/{user_id}/impersonate")
+def impersonate_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    user = db.get(User, user_id)
+
+    if not user:
+        return _back(error="Benutzer nicht gefunden.")
+
+    if user.id == current_user.id:
+        return _back(error="Du bist bereits als dieser Benutzer angemeldet.")
+
+    if not user.is_active:
+        return _back(error="Deaktivierte Benutzer können nicht übernommen werden.")
+
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(
+        key=IMPERSONATION_COOKIE_NAME,
+        value=create_session_token(user.id),
+        max_age=SESSION_MAX_AGE_SECONDS,
+        httponly=True,
+        secure=SESSION_COOKIE_SECURE,
+        samesite=SESSION_COOKIE_SAMESITE,
+    )
+    return response
+
+
+@router.post("/impersonate/stop")
+def stop_impersonation(
+    current_user: User = Depends(require_admin),
+):
+    response = RedirectResponse("/admin/users", status_code=303)
+    response.delete_cookie(IMPERSONATION_COOKIE_NAME)
+    return response
