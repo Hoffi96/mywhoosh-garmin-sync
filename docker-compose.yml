@@ -1,6 +1,6 @@
 services:
   mywhoosh-garmin-sync:
-    image: ghcr.io/hoffi96/mywhoosh-garmin-sync:latest
+    image: hoffi1896/mywhoosh-garmin-sync:latest
     container_name: mywhoosh-garmin-sync
     restart: unless-stopped
     ports:
