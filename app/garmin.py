@@ -19,10 +19,16 @@ class GarminClient:
         email: str | None = None,
         password: str | None = None,
         token_dir: str | None = None,
+        user_id: int | None = None,
     ):
         self.email = email or GARMIN_EMAIL
         self.password = password or GARMIN_PASSWORD
-        self.token_dir = token_dir or GARMIN_TOKEN_DIR
+        base_dir = token_dir or GARMIN_TOKEN_DIR
+        self.token_dir = (
+            os.path.join(base_dir, f"user_{user_id}")
+            if user_id is not None
+            else base_dir
+        )
 
         if not self.email or not self.password:
             raise GarminError(
